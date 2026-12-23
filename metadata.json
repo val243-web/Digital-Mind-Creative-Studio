@@ -1,0 +1,6 @@
+{
+  "name": "Digital Mind Creative Studio",
+  "description": "Système d'exploitation créatif personnel local-first pour le design graphique, le branding, les carrousels, l'inspiration, la planification de contenu et l'automatisation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
