@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Installer les dépendances système
         run: |
@@ -32,7 +32,7 @@ jobs:
             librsvg2-dev
 
       - name: Configurer Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
