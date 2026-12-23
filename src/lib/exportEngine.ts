@@ -184,6 +184,21 @@ export async function renderSceneToCanvas(
 
     const resolveFillStyle = (): string | CanvasGradient | null => {
       if (el.gradientEnabled && el.gradientColor2) {
+        const c1 = el.fill && el.fill !== 'transparent' ? el.fill : '#4F0000';
+        if (el.gradientType === 'radial') {
+          const r = Math.max(el.width, el.height) * 0.6;
+          const grad = ctx.createRadialGradient(
+            el.width / 2,
+            el.height / 2,
+            0,
+            el.width / 2,
+            el.height / 2,
+            r
+          );
+          grad.addColorStop(0, c1);
+          grad.addColorStop(1, el.gradientColor2);
+          return grad;
+        }
         const angleRad = ((el.gradientAngle ?? 135) * Math.PI) / 180;
         const dx = Math.cos(angleRad) * el.width * 0.5;
         const dy = Math.sin(angleRad) * el.height * 0.5;
@@ -193,7 +208,7 @@ export async function renderSceneToCanvas(
           el.width / 2 + dx,
           el.height / 2 + dy
         );
-        grad.addColorStop(0, el.fill && el.fill !== 'transparent' ? el.fill : '#4F0000');
+        grad.addColorStop(0, c1);
         grad.addColorStop(1, el.gradientColor2);
         return grad;
       }
@@ -215,11 +230,24 @@ export async function renderSceneToCanvas(
 
     const polyPts = getShapePolygonPoints(el.type);
     if (el.type === 'rect') {
-      drawRoundedRect(ctx, 0, 0, el.width, el.height, el.borderRadius ?? 0);
-      const fillStyle = resolveFillStyle();
-      if (fillStyle) {
-        ctx.fillStyle = fillStyle;
-        ctx.fill();
+      drawRoundedRect(ctx, 0, 0, el.width, el.height, el.frameShape === 'circle' ? Math.min(el.width, el.height) / 2 : el.borderRadius ?? 0);
+      if (el.isFrame && el.src) {
+        const img = await loadImage(el.src);
+        if (img) {
+          ctx.save();
+          ctx.clip();
+          const ratio = Math.max(el.width / img.width, el.height / img.height);
+          const sw = el.width / ratio;
+          const sh = el.height / ratio;
+          ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, el.width, el.height);
+          ctx.restore();
+        }
+      } else {
+        const fillStyle = resolveFillStyle();
+        if (fillStyle) {
+          ctx.fillStyle = fillStyle;
+          ctx.fill();
+        }
       }
       applyStroke();
     } else if (el.type === 'circle') {

@@ -178,9 +178,13 @@ export interface DesignElement {
   brushPoints?: BrushPoint[];
   brushSize?: number;
   brushSoftness?: number;
-  brushTool?: 'brush' | 'pencil' | 'eraser';
+  brushOpacity?: number;
+  brushTool?: 'brush' | 'pencil' | 'eraser' | 'healing' | 'clone' | 'smudge';
+  isFrame?: boolean;
+  frameShape?: 'rect' | 'circle' | 'rounded';
   // Text props
   text?: string;
+  verticalText?: boolean;
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: number;
@@ -197,6 +201,7 @@ export interface DesignElement {
   // Fill / Gradient / Stroke / Shadow props
   fill?: string;
   gradientEnabled?: boolean;
+  gradientType?: 'linear' | 'radial';
   gradientColor2?: string;
   gradientAngle?: number;
   stroke?: string;
