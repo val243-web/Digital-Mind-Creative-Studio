@@ -18,19 +18,6 @@ jobs:
       - name: Récupérer le dépôt
         uses: actions/checkout@v6
 
-      - name: Installer les dépendances système
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
-
       - name: Configurer Node.js 22
         uses: actions/setup-node@v6
         with:
@@ -42,34 +29,49 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Configurer Android SDK & NDK
+      - name: Configurer Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Installer Android NDK
-        run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+      - name: Configurer Android NDK (r27d)
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27d
+          link-to-sdk: true
 
       - name: Configurer Rust stable + cibles Android
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
       - name: Installer les dépendances npm
         run: npm install
 
-      - name: Générer les icônes natives et Android
-        run: npx --yes @tauri-apps/cli@2 icon src-tauri/app-icon.png
+      - name: Compiler l'application web (dist/)
+        run: npm run build
 
-      - name: Initialiser le projet Android Tauri (si absent)
+      - name: Initialiser le projet Android Tauri
+        env:
+          NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           if [ ! -d "src-tauri/gen/android" ]; then
             npx --yes @tauri-apps/cli@2 android init --ci
           fi
 
-      - name: Compiler l'APK Android (non signé pour test)
-        run: npx --yes @tauri-apps/cli@2 android build --apk --target aarch64
+      - name: Générer les icônes natives et Android
+        run: npx --yes @tauri-apps/cli@2 icon src-tauri/app-icon.png
+
+      - name: Compiler l'APK Android (installable pour test)
+        env:
+          NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: npx --yes @tauri-apps/cli@2 android build --debug --apk --target aarch64
 
       - name: Publier l'APK en artefact
         uses: actions/upload-artifact@v4
