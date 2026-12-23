@@ -61,15 +61,26 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
 
-  // Basic health endpoint
+  // Basic health endpoint (read-only booleans, never exposes secrets)
   app.get('/api/health', (_req, res) => {
+    const isRealKey = (val?: string) =>
+      Boolean(val && val.trim().length > 8 && !val.startsWith('MY_'));
     res.json({
       status: 'ok',
+      defaultAiProvider: process.env.AI_DEFAULT_PROVIDER || 'gemini',
       aiConfigured: Boolean(getAiClient()),
-      unsplashConfigured: Boolean(process.env.UNSPLASH_ACCESS_KEY),
-      pexelsConfigured: Boolean(process.env.PEXELS_API_KEY),
-      pixabayConfigured: Boolean(process.env.PIXABAY_API_KEY),
-      pinterestConfigured: Boolean(process.env.PINTEREST_ACCESS_TOKEN),
+      providers: {
+        gemini: Boolean(getAiClient()),
+        openai: isRealKey(process.env.OPENAI_API_KEY),
+        anthropic: isRealKey(process.env.ANTHROPIC_API_KEY),
+        mistral: isRealKey(process.env.MISTRAL_API_KEY),
+        groq: isRealKey(process.env.GROQ_API_KEY),
+        openrouter: isRealKey(process.env.OPENROUTER_API_KEY),
+      },
+      unsplashConfigured: isRealKey(process.env.UNSPLASH_ACCESS_KEY),
+      pexelsConfigured: isRealKey(process.env.PEXELS_API_KEY),
+      pixabayConfigured: isRealKey(process.env.PIXABAY_API_KEY),
+      pinterestConfigured: isRealKey(process.env.PINTEREST_ACCESS_TOKEN),
     });
   });
 

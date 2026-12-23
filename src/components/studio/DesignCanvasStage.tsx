@@ -1459,48 +1459,127 @@ export const DesignCanvasStage: React.FC<CanvasStageProps> = ({
                 >
                   <div className="w-full h-full relative" style={getMaskStyle(el)}>
                     {el.type === 'rect' && (
-                      <div
-                        className="w-full h-full relative overflow-hidden"
-                        style={{
-                          background: el.isFrame && el.src ? 'transparent' : getFillCss(el),
-                          border:
-                            el.stroke && (el.strokeWidth ?? 1) > 0
-                              ? `${el.strokeWidth ?? 2}px ${el.strokeDash || 'solid'} ${el.stroke}`
+                      el.isFrame ? (
+                        <div
+                          className="w-full h-full relative overflow-hidden"
+                          style={{
+                            background: el.src ? 'transparent' : getFillCss(el),
+                            border:
+                              el.stroke && (el.strokeWidth ?? 1) > 0
+                                ? `${el.strokeWidth ?? 2}px ${el.strokeDash || 'solid'} ${el.stroke}`
+                                : undefined,
+                            borderRadius: el.frameShape === 'circle' ? '50%' : el.borderRadius ?? 0,
+                            boxShadow: getShadowCss(el),
+                          }}
+                        >
+                          {!el.src && (
+                            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-full h-full text-neutral-500">
+                              <line x1="0" y1="0" x2="100" y2="100" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                              <line x1="100" y1="0" x2="0" y2="100" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                            </svg>
+                          )}
+                          {el.src && (
+                            <img src={el.src} alt={el.name} className="w-full h-full object-cover pointer-events-none" draggable={false} />
+                          )}
+                        </div>
+                      ) : (
+                        <svg
+                          viewBox={`0 0 ${Math.max(1, el.width)} ${Math.max(1, el.height)}`}
+                          shapeRendering="geometricPrecision"
+                          className="w-full h-full overflow-visible pointer-events-none"
+                          style={{
+                            filter: el.shadowEnabled
+                              ? `drop-shadow(${el.shadowX ?? 0}px ${el.shadowY ?? 8}px ${el.shadowBlur ?? 12}px ${
+                                  el.shadowColor || 'rgba(0,0,0,0.28)'
+                                })`
                               : undefined,
-                          borderRadius: el.frameShape === 'circle' ? '50%' : el.borderRadius ?? 0,
-                          boxShadow: getShadowCss(el),
-                        }}
-                      >
-                        {el.isFrame && !el.src && (
-                          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-full h-full text-neutral-500">
-                            <line x1="0" y1="0" x2="100" y2="100" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-                            <line x1="100" y1="0" x2="0" y2="100" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-                          </svg>
-                        )}
-                        {el.isFrame && el.src && (
-                          <img src={el.src} alt={el.name} className="w-full h-full object-cover pointer-events-none" draggable={false} />
-                        )}
-                      </div>
+                          }}
+                        >
+                          {el.gradientEnabled && el.gradientColor2 && (
+                            <defs>
+                              {el.gradientType === 'radial' ? (
+                                <radialGradient id={gradId} cx="50%" cy="50%" r="60%">
+                                  <stop offset="0%" stopColor={el.fill && el.fill !== 'transparent' ? el.fill : '#4F0000'} />
+                                  <stop offset="100%" stopColor={el.gradientColor2} />
+                                </radialGradient>
+                              ) : (
+                                <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                                  <stop offset="0%" stopColor={el.fill && el.fill !== 'transparent' ? el.fill : '#4F0000'} />
+                                  <stop offset="100%" stopColor={el.gradientColor2} />
+                                </linearGradient>
+                              )}
+                            </defs>
+                          )}
+                          <rect
+                            x={(el.strokeWidth ?? 0) > 0 && el.stroke ? (el.strokeWidth ?? 0) / 2 : 0}
+                            y={(el.strokeWidth ?? 0) > 0 && el.stroke ? (el.strokeWidth ?? 0) / 2 : 0}
+                            width={Math.max(1, el.width - ((el.strokeWidth ?? 0) > 0 && el.stroke ? el.strokeWidth ?? 0 : 0))}
+                            height={Math.max(1, el.height - ((el.strokeWidth ?? 0) > 0 && el.stroke ? el.strokeWidth ?? 0 : 0))}
+                            rx={Math.min(el.borderRadius ?? 0, Math.min(el.width, el.height) / 2)}
+                            ry={Math.min(el.borderRadius ?? 0, Math.min(el.width, el.height) / 2)}
+                            fill={
+                              el.gradientEnabled && el.gradientColor2
+                                ? `url(#${gradId})`
+                                : el.fill || 'transparent'
+                            }
+                            stroke={el.stroke && (el.strokeWidth ?? 0) > 0 ? el.stroke : 'none'}
+                            strokeWidth={el.strokeWidth ?? 0}
+                            strokeDasharray={getSvgDash(el.strokeDash)}
+                          />
+                        </svg>
+                      )
                     )}
 
                     {el.type === 'circle' && (
-                      <div
-                        className="w-full h-full rounded-full"
+                      <svg
+                        viewBox={`0 0 ${Math.max(1, el.width)} ${Math.max(1, el.height)}`}
+                        shapeRendering="geometricPrecision"
+                        className="w-full h-full overflow-visible pointer-events-none"
                         style={{
-                          background: getFillCss(el),
-                          border:
-                            el.stroke && (el.strokeWidth ?? 1) > 0
-                              ? `${el.strokeWidth ?? 2}px ${el.strokeDash || 'solid'} ${el.stroke}`
-                              : undefined,
-                          boxShadow: getShadowCss(el),
+                          filter: el.shadowEnabled
+                            ? `drop-shadow(${el.shadowX ?? 0}px ${el.shadowY ?? 8}px ${el.shadowBlur ?? 12}px ${
+                                el.shadowColor || 'rgba(0,0,0,0.28)'
+                              })`
+                            : undefined,
                         }}
-                      />
+                      >
+                        {el.gradientEnabled && el.gradientColor2 && (
+                          <defs>
+                            {el.gradientType === 'radial' ? (
+                              <radialGradient id={gradId} cx="50%" cy="50%" r="55%">
+                                <stop offset="0%" stopColor={el.fill && el.fill !== 'transparent' ? el.fill : '#4F0000'} />
+                                <stop offset="100%" stopColor={el.gradientColor2} />
+                              </radialGradient>
+                            ) : (
+                              <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stopColor={el.fill && el.fill !== 'transparent' ? el.fill : '#4F0000'} />
+                                <stop offset="100%" stopColor={el.gradientColor2} />
+                              </linearGradient>
+                            )}
+                          </defs>
+                        )}
+                        <ellipse
+                          cx={el.width / 2}
+                          cy={el.height / 2}
+                          rx={Math.max(1, (el.width - ((el.strokeWidth ?? 0) > 0 && el.stroke ? el.strokeWidth ?? 0 : 0)) / 2)}
+                          ry={Math.max(1, (el.height - ((el.strokeWidth ?? 0) > 0 && el.stroke ? el.strokeWidth ?? 0 : 0)) / 2)}
+                          fill={
+                            el.gradientEnabled && el.gradientColor2
+                              ? `url(#${gradId})`
+                              : el.fill || 'transparent'
+                          }
+                          stroke={el.stroke && (el.strokeWidth ?? 0) > 0 ? el.stroke : 'none'}
+                          strokeWidth={el.strokeWidth ?? 0}
+                          strokeDasharray={getSvgDash(el.strokeDash)}
+                        />
+                      </svg>
                     )}
 
                     {polyPts && (
                       <svg
                         viewBox="0 0 100 100"
                         preserveAspectRatio="none"
+                        shapeRendering="geometricPrecision"
                         className="w-full h-full overflow-visible pointer-events-none"
                         style={{
                           filter: el.shadowEnabled
@@ -1521,7 +1600,7 @@ export const DesignCanvasStage: React.FC<CanvasStageProps> = ({
                         <polygon
                           points={polygonPointsToSvgString(polyPts)}
                           fill={el.gradientEnabled && el.gradientColor2 ? `url(#${gradId})` : el.fill || '#4F0000'}
-                          stroke={el.stroke || 'none'}
+                          stroke={el.stroke && (el.strokeWidth ?? 0) > 0 ? el.stroke : 'none'}
                           strokeWidth={el.strokeWidth ?? 0}
                           strokeDasharray={getSvgDash(el.strokeDash)}
                           vectorEffect="non-scaling-stroke"

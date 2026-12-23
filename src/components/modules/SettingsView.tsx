@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Lock, RefreshCw, Shield, Upload } from 'lucide-react';
+import { Check, Copy, Download, Lock, RefreshCw, Shield, Upload } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { generateSalt, hashSecret } from '../../lib/crypto';
 import { formatDateTimeFr } from '../../lib/formats';
@@ -7,11 +7,36 @@ import { triggerDownload } from '../../lib/exportEngine';
 
 interface HealthStatus {
   aiConfigured: boolean;
+  defaultAiProvider?: string;
+  providers?: {
+    gemini: boolean;
+    openai: boolean;
+    anthropic: boolean;
+    mistral: boolean;
+    groq: boolean;
+    openrouter: boolean;
+  };
   unsplashConfigured: boolean;
   pexelsConfigured: boolean;
   pixabayConfigured: boolean;
   pinterestConfigured: boolean;
 }
+
+const ENV_TEMPLATE = `# Fournisseur IA par défaut (gemini | openai | anthropic | mistral | groq | openrouter)
+AI_DEFAULT_PROVIDER=gemini
+
+# Clés API IA (configurées uniquement côté serveur)
+GEMINI_API_KEY=
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+MISTRAL_API_KEY=
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+
+# Banques d'images optionnelles
+UNSPLASH_ACCESS_KEY=
+PEXELS_API_KEY=
+PIXABAY_API_KEY=`;
 
 export const SettingsView: React.FC = () => {
   const {
@@ -32,6 +57,18 @@ export const SettingsView: React.FC = () => {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [copiedEnv, setCopiedEnv] = useState(false);
+
+  const handleCopyEnv = async () => {
+    try {
+      await navigator.clipboard.writeText(ENV_TEMPLATE);
+      setCopiedEnv(true);
+      showToast('Modèle .env copié dans le presse-papiers.', 'success');
+      setTimeout(() => setCopiedEnv(false), 2000);
+    } catch {
+      showToast('Copiez le bloc .env manuellement.', 'info');
+    }
+  };
 
   useEffect(() => {
     fetch('/api/health')
@@ -261,27 +298,87 @@ export const SettingsView: React.FC = () => {
         )}
       </section>
 
-      {/* Intégrations serveur (lecture seule) */}
+      {/* Clés API & Fournisseurs IA serveur (lecture seule) */}
       <section className="bg-white dark:bg-[#171717] border border-[#E5E5E5] dark:border-neutral-800 p-6 space-y-4">
-        <h2 className="font-editorial text-2xl font-semibold">État des intégrations optionnelles</h2>
-        <p className="text-xs text-neutral-500">
-          Les clés API sont configurées uniquement via les variables serveur (`.env` ou GitHub Secrets).
-          Aucune clé n’est saisie ni stockée dans l’interface client.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-editorial text-2xl font-semibold">
+              Clés API & Fournisseurs IA (serveur .env)
+            </h2>
+            <p className="text-xs text-neutral-500 mt-1">
+              Par sécurité, aucune clé API n’est saisie ni stockée dans le navigateur. Configurez vos
+              fournisseurs IA (Gemini, OpenAI, Claude, Mistral, Groq, OpenRouter) uniquement dans le
+              fichier serveur <code className="font-mono">.env</code> ou vos Secrets.
+            </p>
+          </div>
+          {health?.defaultAiProvider && (
+            <div className="text-[11px] font-mono px-2.5 py-1 border border-[#E5E5E5] dark:border-neutral-700 bg-[#F9F9F9] dark:bg-neutral-900">
+              Défaut : <strong>{health.defaultAiProvider}</strong>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
           {[
-            { name: 'Wikimedia Commons', status: 'Disponible sans clé' },
-            { name: 'Assistant IA (Gemini)', status: health?.aiConfigured ? 'Configuré côté serveur' : 'Non configuré' },
-            { name: 'Unsplash', status: health?.unsplashConfigured ? 'Configuré' : 'Clé serveur absente' },
-            { name: 'Pexels', status: health?.pexelsConfigured ? 'Configuré' : 'Clé serveur absente' },
-            { name: 'Pixabay', status: health?.pixabayConfigured ? 'Configuré' : 'Clé serveur absente' },
-            { name: 'Pinterest', status: 'Liens manuels uniquement' },
+            { name: 'Google Gemini', env: 'GEMINI_API_KEY', active: Boolean(health?.providers?.gemini || health?.aiConfigured) },
+            { name: 'OpenAI', env: 'OPENAI_API_KEY', active: Boolean(health?.providers?.openai) },
+            { name: 'Anthropic (Claude)', env: 'ANTHROPIC_API_KEY', active: Boolean(health?.providers?.anthropic) },
+            { name: 'Mistral AI', env: 'MISTRAL_API_KEY', active: Boolean(health?.providers?.mistral) },
+            { name: 'Groq', env: 'GROQ_API_KEY', active: Boolean(health?.providers?.groq) },
+            { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', active: Boolean(health?.providers?.openrouter) },
+            { name: 'Wikimedia Commons', env: 'Sans clé', active: true, alwaysOpen: true },
+            { name: 'Unsplash', env: 'UNSPLASH_ACCESS_KEY', active: Boolean(health?.unsplashConfigured) },
+            { name: 'Pexels', env: 'PEXELS_API_KEY', active: Boolean(health?.pexelsConfigured) },
+            { name: 'Pixabay', env: 'PIXABAY_API_KEY', active: Boolean(health?.pixabayConfigured) },
+            { name: 'Pinterest', env: 'Liens manuels uniquement', active: Boolean(health?.pinterestConfigured) },
           ].map((item) => (
-            <div key={item.name} className="p-3 border border-[#E5E5E5] dark:border-neutral-800">
-              <div className="font-semibold">{item.name}</div>
-              <div className="text-neutral-500 mt-0.5">{item.status}</div>
+            <div
+              key={item.name}
+              className="p-3 border border-[#E5E5E5] dark:border-neutral-800 flex items-start justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <div className="font-semibold truncate">{item.name}</div>
+                <div className="text-[10px] font-mono text-neutral-500 mt-0.5 truncate">
+                  {item.env}
+                </div>
+              </div>
+              <span
+                className={`text-[10px] shrink-0 font-medium ${
+                  item.active
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-neutral-400'
+                }`}
+              >
+                {item.alwaysOpen
+                  ? 'Actif'
+                  : item.active
+                    ? 'Configuré'
+                    : 'Non configuré'}
+              </span>
             </div>
           ))}
+        </div>
+
+        <div className="pt-3 border-t border-[#E5E5E5] dark:border-neutral-800 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-neutral-500">
+              Copiez <code className="font-mono">.env.example</code> en{' '}
+              <code className="font-mono">.env</code> à la racine du projet et ajoutez vos clés pour
+              lancer l’application en local (
+              <code className="font-mono">npm run build && npm start</code>).
+            </p>
+            <button
+              type="button"
+              onClick={handleCopyEnv}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D4D4D4] dark:border-neutral-700 hover:border-[var(--color-dm-burgundy)] cursor-pointer shrink-0"
+            >
+              {copiedEnv ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedEnv ? 'Copié' : 'Copier le modèle .env'}
+            </button>
+          </div>
+          <pre className="p-3 text-[11px] font-mono bg-[#F5F5F5] dark:bg-[#0D0D0D] border border-[#E5E5E5] dark:border-neutral-800 overflow-x-auto leading-relaxed text-neutral-700 dark:text-neutral-300">
+            {ENV_TEMPLATE}
+          </pre>
         </div>
       </section>
 

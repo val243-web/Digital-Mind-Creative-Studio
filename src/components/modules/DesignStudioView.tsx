@@ -1302,11 +1302,80 @@ export const DesignStudioView: React.FC = () => {
         </button>
       )}
 
-      {/* Options Formes */}
-      {isShapeDrawTool(activeTool) && (
+      {/* Options Formes (Fond + Contour + Épaisseur + Style) */}
+      {(isShapeDrawTool(activeTool) || (selectedElement && (isShapeType(selectedElement.type) || selectedElement.type === 'path'))) && (
         <div className="flex items-center gap-2 shrink-0">
-          <input type="color" value={foregroundColor} onChange={(e) => setForegroundColor(e.target.value)} className="w-6 h-5 border border-[#D4D4D4] cursor-pointer" />
-          <span className="text-neutral-500 dark:text-[#A8A8A8]">Glissez pour dessiner. Clic droit sur l’icône pour choisir parmi 10 formes.</span>
+          <label className="inline-flex items-center gap-1 cursor-pointer" title="Couleur de fond (remplissage)">
+            <span className="text-neutral-500 dark:text-[#A8A8A8]">Fond</span>
+            <input
+              type="color"
+              value={
+                selectedElement && selectedElement.fill && selectedElement.fill !== 'transparent'
+                  ? selectedElement.fill
+                  : foregroundColor
+              }
+              onChange={(e) => {
+                setForegroundColor(e.target.value);
+                if (selectedElement && (isShapeType(selectedElement.type) || selectedElement.type === 'path')) {
+                  updateElement(selectedElement.id, { fill: e.target.value, gradientEnabled: false });
+                }
+              }}
+              className="w-6 h-5 border border-[#D4D4D4] cursor-pointer"
+            />
+          </label>
+          {selectedElement && (isShapeType(selectedElement.type) || selectedElement.type === 'path') && (
+            <>
+              <button
+                type="button"
+                onClick={() => updateElement(selectedElement.id, { fill: 'transparent', gradientEnabled: false })}
+                className="px-1.5 py-0.5 border border-[#D4D4D4] dark:border-[#555] text-[10px] cursor-pointer"
+                title="Fond transparent"
+              >
+                Sans fond
+              </button>
+              <label className="inline-flex items-center gap-1 cursor-pointer pl-1.5 border-l border-[#E5E5E5] dark:border-[#4B4B4B]" title="Couleur de bord (contour)">
+                <span className="text-neutral-500 dark:text-[#A8A8A8]">Bord</span>
+                <input
+                  type="color"
+                  value={selectedElement.stroke && selectedElement.stroke !== 'transparent' ? selectedElement.stroke : '#171717'}
+                  onChange={(e) =>
+                    updateElement(selectedElement.id, {
+                      stroke: e.target.value,
+                      strokeWidth: Math.max(1, selectedElement.strokeWidth ?? 4),
+                    })
+                  }
+                  className="w-6 h-5 border border-[#D4D4D4] cursor-pointer"
+                />
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={selectedElement.strokeWidth ?? 0}
+                onChange={(e) =>
+                  updateElement(selectedElement.id, {
+                    strokeWidth: Math.max(0, Number(e.target.value) || 0),
+                    stroke: selectedElement.stroke || '#171717',
+                  })
+                }
+                title="Épaisseur du contour (px)"
+                className="w-12 px-1 py-0.5 font-mono border border-[#D4D4D4] dark:border-[#555] bg-[#FAFAFA] dark:bg-[#262626]"
+              />
+              <select
+                value={selectedElement.strokeDash || 'solid'}
+                onChange={(e) =>
+                  updateElement(selectedElement.id, {
+                    strokeDash: e.target.value as DesignElement['strokeDash'],
+                  })
+                }
+                className="px-1 py-0.5 border border-[#D4D4D4] dark:border-[#555] bg-[#FAFAFA] dark:bg-[#262626]"
+              >
+                <option value="solid">Plein</option>
+                <option value="dashed">Tirets</option>
+                <option value="dotted">Pointillés</option>
+              </select>
+            </>
+          )}
         </div>
       )}
 
@@ -1825,6 +1894,150 @@ export const DesignStudioView: React.FC = () => {
                         </div>
                       </div>
 
+                      {(isShapeType(selectedElement.type) || selectedElement.type === 'path') && (
+                        <div className="pt-2 border-t border-[#EFEFEF] dark:border-[#444] space-y-2">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                            Fond & Contour (Vectoriel)
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div className="border border-[#D4D4D4] dark:border-[#555] p-1.5 bg-[#FAFAFA] dark:bg-[#262626] space-y-1">
+                              <div className="flex items-center justify-between text-[10px]">
+                                <span className="text-neutral-500">Fond</span>
+                                <button
+                                  type="button"
+                                  onClick={() => updateElement(selectedElement.id, { fill: 'transparent', gradientEnabled: false })}
+                                  className="text-[9px] text-[var(--color-dm-burgundy)] hover:underline cursor-pointer"
+                                >
+                                  Aucun
+                                </button>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="color"
+                                  value={selectedElement.fill && selectedElement.fill !== 'transparent' ? selectedElement.fill : '#4F0000'}
+                                  onChange={(e) => updateElement(selectedElement.id, { fill: e.target.value, gradientEnabled: false })}
+                                  className="w-6 h-5 border border-black/15 cursor-pointer shrink-0"
+                                />
+                                <input
+                                  type="text"
+                                  value={selectedElement.fill || 'transparent'}
+                                  onChange={(e) => updateElement(selectedElement.id, { fill: e.target.value })}
+                                  className="w-full min-w-0 text-[10px] font-mono bg-transparent outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="border border-[#D4D4D4] dark:border-[#555] p-1.5 bg-[#FAFAFA] dark:bg-[#262626] space-y-1">
+                              <div className="flex items-center justify-between text-[10px]">
+                                <span className="text-neutral-500">Bord</span>
+                                <button
+                                  type="button"
+                                  onClick={() => updateElement(selectedElement.id, { strokeWidth: 0, stroke: 'none' })}
+                                  className="text-[9px] text-[var(--color-dm-burgundy)] hover:underline cursor-pointer"
+                                >
+                                  Aucun
+                                </button>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="color"
+                                  value={selectedElement.stroke && selectedElement.stroke !== 'none' && selectedElement.stroke !== 'transparent' ? selectedElement.stroke : '#171717'}
+                                  onChange={(e) =>
+                                    updateElement(selectedElement.id, {
+                                      stroke: e.target.value,
+                                      strokeWidth: Math.max(1, selectedElement.strokeWidth ?? 4),
+                                    })
+                                  }
+                                  className="w-6 h-5 border border-black/15 cursor-pointer shrink-0"
+                                />
+                                <input
+                                  type="text"
+                                  value={selectedElement.stroke || 'none'}
+                                  onChange={(e) =>
+                                    updateElement(selectedElement.id, {
+                                      stroke: e.target.value,
+                                      strokeWidth: Math.max(1, selectedElement.strokeWidth ?? 4),
+                                    })
+                                  }
+                                  className="w-full min-w-0 text-[10px] font-mono bg-transparent outline-none"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <label className="flex items-center justify-between border border-[#D4D4D4] dark:border-[#555] px-1.5 py-0.5 bg-[#FAFAFA] dark:bg-[#262626]">
+                              <span className="text-neutral-400">Ép.</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={60}
+                                value={selectedElement.strokeWidth ?? 0}
+                                onChange={(e) =>
+                                  updateElement(selectedElement.id, {
+                                    strokeWidth: Math.max(0, Number(e.target.value) || 0),
+                                    stroke: selectedElement.stroke && selectedElement.stroke !== 'none' ? selectedElement.stroke : '#171717',
+                                  })
+                                }
+                                className="w-10 text-right font-mono bg-transparent outline-none"
+                              />
+                              <span className="text-[9px] text-neutral-400">px</span>
+                            </label>
+                            <select
+                              value={selectedElement.strokeDash || 'solid'}
+                              onChange={(e) => updateElement(selectedElement.id, { strokeDash: e.target.value as DesignElement['strokeDash'] })}
+                              className="px-1.5 py-0.5 border border-[#D4D4D4] dark:border-[#555] bg-[#FAFAFA] dark:bg-[#262626]"
+                            >
+                              <option value="solid">Plein</option>
+                              <option value="dashed">Tirets</option>
+                              <option value="dotted">Pointillés</option>
+                            </select>
+                          </div>
+
+                          {selectedElement.type === 'rect' && (
+                            <label className="flex items-center gap-2 text-[10px]">
+                              <span className="text-neutral-500 w-12">Arrondi</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={220}
+                                value={selectedElement.borderRadius ?? 0}
+                                onChange={(e) => updateElement(selectedElement.id, { borderRadius: Number(e.target.value) })}
+                                className="flex-1 accent-[var(--color-dm-burgundy)]"
+                              />
+                              <span className="font-mono w-8 text-right">{selectedElement.borderRadius ?? 0}</span>
+                            </label>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 text-[10px]">
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(selectedElement.gradientEnabled)}
+                                onChange={(e) =>
+                                  updateElement(selectedElement.id, {
+                                    gradientEnabled: e.target.checked,
+                                    gradientColor2: selectedElement.gradientColor2 || backgroundColor,
+                                  })
+                                }
+                                className="accent-[var(--color-dm-burgundy)]"
+                              />
+                              Dégradé
+                            </label>
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(selectedElement.shadowEnabled)}
+                                onChange={(e) => updateElement(selectedElement.id, { shadowEnabled: e.target.checked })}
+                                className="accent-[var(--color-dm-burgundy)]"
+                              />
+                              Ombre
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
                       {selectedElement.type === 'text' && (
                         <div className="pt-2 border-t border-[#EFEFEF] dark:border-[#444] space-y-1.5">
                           <div className="grid grid-cols-3 gap-1">
@@ -1833,13 +2046,14 @@ export const DesignStudioView: React.FC = () => {
                             </select>
                             <input type="number" min={10} max={260} value={selectedElement.fontSize ?? 42} onChange={(e) => updateElement(selectedElement.id, { fontSize: Number(e.target.value) })} className="px-1.5 py-0.5 font-mono border border-[#D4D4D4] dark:border-[#555] bg-[#FAFAFA] dark:bg-[#262626]" />
                           </div>
-                          <div className="flex gap-1">
+                          <div className="flex gap-1 items-center">
                             <button type="button" onClick={() => updateElement(selectedElement.id, { fontWeight: (selectedElement.fontWeight ?? 400) >= 600 ? 400 : 700 })} className="p-1 border border-[#D4D4D4] dark:border-[#555] cursor-pointer"><Bold className="w-3 h-3" /></button>
                             <button type="button" onClick={() => updateElement(selectedElement.id, { fontStyle: selectedElement.fontStyle === 'italic' ? 'normal' : 'italic' })} className="p-1 border border-[#D4D4D4] dark:border-[#555] cursor-pointer"><Italic className="w-3 h-3" /></button>
                             <button type="button" onClick={() => updateElement(selectedElement.id, { textUnderline: !selectedElement.textUnderline })} className="p-1 border border-[#D4D4D4] dark:border-[#555] cursor-pointer"><Underline className="w-3 h-3" /></button>
                             <button type="button" onClick={() => updateElement(selectedElement.id, { textAlign: 'left' })} className="p-1 border border-[#D4D4D4] dark:border-[#555] cursor-pointer"><AlignLeft className="w-3 h-3" /></button>
                             <button type="button" onClick={() => updateElement(selectedElement.id, { textAlign: 'center' })} className="p-1 border border-[#D4D4D4] dark:border-[#555] cursor-pointer"><AlignCenter className="w-3 h-3" /></button>
                             <button type="button" onClick={() => updateElement(selectedElement.id, { textAlign: 'right' })} className="p-1 border border-[#D4D4D4] dark:border-[#555] cursor-pointer"><AlignRight className="w-3 h-3" /></button>
+                            <input type="color" value={selectedElement.fill || '#171717'} onChange={(e) => updateElement(selectedElement.id, { fill: e.target.value })} className="w-6 h-5 border border-[#D4D4D4] cursor-pointer ml-auto" title="Couleur du texte" />
                           </div>
                         </div>
                       )}
