@@ -1,24 +1,47 @@
 import React, { useState } from 'react';
 import {
   FileCheck2,
+  FileJson,
   FolderOpen,
   Layers,
   ScanSearch,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { inspectImportedFile, ParsedImportResult } from '../../services/documentImport';
-import { analyzeImageLocally } from '../../services/imageAnalysis';
-import { Design, ImportRecord } from '../../types/studio';
+import { analyzeImageLocally, buildElementsFromReconstruction } from '../../services/imageAnalysis';
+import { Design, ImportRecord, ReconstructionReport } from '../../types/studio';
 import { createId, formatBytes, formatDateTimeFr } from '../../lib/formats';
 import { SafeImage } from '../ui/Primitives';
 
 const FORMAT_MATRIX: Array<{ group: string; formats: string; status: string }> = [
-  { group: 'Images matricielles', formats: 'PNG, JPEG, JPG, WebP, BMP, GIF', status: 'Prise en charge complète (calque image)' },
-  { group: 'Vectoriel ouvert', formats: 'SVG', status: 'Conversion éditable sécurisée (formes, ellipses, textes)' },
-  { group: 'Documents', formats: 'PDF, TIFF', status: 'Partiel (aperçu/référence ; calques natifs via Tauri)' },
-  { group: 'Formats propriétaires', formats: 'PSD, PSB, AI, ORA', status: 'Détection d’en-tête + adaptateur natif / conversion conseillée' },
+  {
+    group: 'JSON éditable',
+    formats: 'JSON (.json, .design.json)',
+    status: 'Reconstruction complète des calques, textes, formes, effets et réglages',
+  },
+  {
+    group: 'Adobe Photoshop',
+    formats: 'PSD',
+    status: 'Décodage direct dans le navigateur (calques texte, images, opacité, fusion)',
+  },
+  {
+    group: 'Vectoriel ouvert',
+    formats: 'SVG',
+    status: 'Conversion sécurisée (rectangles, ellipses, lignes, polygones, tracés, textes)',
+  },
+  {
+    group: 'Images matricielles',
+    formats: 'PNG, JPEG, JPG, WebP, BMP, GIF',
+    status: 'Calque image + Reconstruction Vision IA ou analyse locale hors ligne',
+  },
+  {
+    group: 'Illustrator / PDF / Autres',
+    formats: 'AI, PDF, PSB, TIFF, ORA',
+    status: 'Référence locale (exportez en SVG depuis Illustrator pour éditer chaque vecteur)',
+  },
 ];
 
 export const ImportCenterView: React.FC = () => {
@@ -40,6 +63,30 @@ export const ImportCenterView: React.FC = () => {
 
   const imports = db.imports ?? [];
 
+  const openParsedAsEditableDesign = (parsed: ParsedImportResult) => {
+    const design: Design = {
+      id: createId('des'),
+      title: parsed.suggestedTitle || parsed.record.fileName.replace(/\.[^.]+$/, ''),
+      formatId: 'custom',
+      width: Math.min(4000, Math.max(300, parsed.record.width)),
+      height: Math.min(4000, Math.max(300, parsed.record.height)),
+      backgroundColor: parsed.backgroundColor || '#FFFFFF',
+      tags: [parsed.record.format, 'Importé', 'Éditable'],
+      sourceImportId: parsed.record.id,
+      dpi: 72,
+      colorProfile: 'RGB',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      elements: parsed.extractedElements,
+    };
+    addDesign(design);
+    openDesign(design.id);
+    showToast(
+      `${parsed.extractedElements.length} calque(s) ${parsed.record.format} ouvert(s) dans le Design Studio.`,
+      'success'
+    );
+  };
+
   const handleFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
     if (!files.length) return;
@@ -47,33 +94,44 @@ export const ImportCenterView: React.FC = () => {
     try {
       let last: ParsedImportResult | null = null;
       for (const file of files) {
-        const parsed = await inspectImportedFile(file);
-        addImportRecord(parsed.record);
-        last = parsed;
+        try {
+          const parsed = await inspectImportedFile(file);
+          addImportRecord(parsed.record);
+          last = parsed;
 
-        if (parsed.record.previewUrl && file.size <= 4 * 1024 * 1024) {
-          addAsset({
-            id: createId('as'),
-            name: file.name,
-            folder: 'Imports',
-            kind:
-              parsed.record.format === 'SVG'
-                ? 'svg'
-                : parsed.record.format === 'PDF'
-                  ? 'pdf'
-                  : 'image',
-            url: parsed.record.previewUrl,
-            mimeType: parsed.record.mimeType,
-            sizeBytes: parsed.record.sizeBytes,
-            dimensions: `${parsed.record.width} × ${parsed.record.height}`,
-            tags: ['Importé', parsed.record.format],
-            collection: 'Centre d’import',
-            createdAt: new Date().toISOString(),
-          });
+          if (parsed.record.previewUrl && file.size <= 4 * 1024 * 1024) {
+            addAsset({
+              id: createId('as'),
+              name: file.name,
+              folder: 'Imports',
+              kind:
+                parsed.record.format === 'SVG'
+                  ? 'svg'
+                  : parsed.record.format === 'PDF'
+                    ? 'pdf'
+                    : 'image',
+              url: parsed.record.previewUrl,
+              mimeType: parsed.record.mimeType,
+              sizeBytes: parsed.record.sizeBytes,
+              dimensions: `${parsed.record.width} × ${parsed.record.height}`,
+              tags: ['Importé', parsed.record.format],
+              collection: 'Centre d’import',
+              createdAt: new Date().toISOString(),
+            });
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Fichier invalide.';
+          showToast(`${file.name} : ${msg}`, 'error');
         }
       }
-      if (last) setLatestParsed(last);
-      showToast(`${files.length} fichier(s) analysé(s) et préservé(s).`, 'success');
+      if (last) {
+        setLatestParsed(last);
+        if (files.length === 1 && last.record.format === 'JSON' && last.extractedElements.length > 0) {
+          openParsedAsEditableDesign(last);
+          return;
+        }
+        showToast(`${files.length} fichier(s) analysé(s) et prêt(s).`, 'success');
+      }
     } finally {
       setProcessing(false);
     }
@@ -82,17 +140,19 @@ export const ImportCenterView: React.FC = () => {
   const openAsOriginalImage = (record: ImportRecord) => {
     if (!record.previewUrl || record.format === 'PDF') {
       showToast(
-        'Ce format nécessite une conversion préalable en PNG, JPEG, WebP ou SVG.',
+        'Ce format nécessite une conversion préalable en PNG, JPEG, WebP, SVG, PSD ou JSON.',
         'error'
       );
       return;
     }
+    const w = Math.min(2400, Math.max(400, record.width));
+    const h = Math.min(2400, Math.max(400, record.height));
     const design: Design = {
       id: createId('des'),
       title: record.fileName.replace(/\.[^.]+$/, ''),
       formatId: 'custom',
-      width: Math.min(2400, Math.max(400, record.width)),
-      height: Math.min(2400, Math.max(400, record.height)),
+      width: w,
+      height: h,
       backgroundColor: '#FFFFFF',
       tags: ['Importé', record.format],
       sourceImportId: record.id,
@@ -105,8 +165,8 @@ export const ImportCenterView: React.FC = () => {
           name: `Original — ${record.fileName}`,
           x: 0,
           y: 0,
-          width: Math.min(2400, Math.max(400, record.width)),
-          height: Math.min(2400, Math.max(400, record.height)),
+          width: w,
+          height: h,
           rotation: 0,
           opacity: 1,
           visible: true,
@@ -118,47 +178,80 @@ export const ImportCenterView: React.FC = () => {
     };
     addDesign(design);
     openDesign(design.id);
-    showToast('Document ouvert comme image originale.', 'success');
+    showToast('Document ouvert comme calque image.', 'success');
   };
 
-  const openAsEditableSvg = (parsed: ParsedImportResult) => {
-    const design: Design = {
-      id: createId('des'),
-      title: `${parsed.record.fileName.replace(/\.[^.]+$/, '')} (éditable)`,
-      formatId: 'custom',
-      width: parsed.record.width,
-      height: parsed.record.height,
-      backgroundColor: parsed.backgroundColor,
-      tags: ['SVG', 'Éditable'],
-      sourceImportId: parsed.record.id,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      elements: parsed.extractedElements,
-    };
-    addDesign(design);
-    openDesign(design.id);
-    showToast(`${parsed.extractedElements.length} calque(s) vectoriel(s) importé(s).`, 'success');
-  };
-
-  const analyzeAndReconstruct = async (record: ImportRecord) => {
+  const analyzeAndReconstruct = async (record: ImportRecord, useAi = false) => {
     if (!record.previewUrl || record.format === 'PDF') {
       showToast(
-        'Exportez d’abord ce fichier en PNG/JPEG/WebP pour lancer l’analyse visuelle locale.',
+        'Exportez d’abord ce fichier en PNG/JPEG/WebP pour lancer la reconstruction.',
         'error'
       );
       return;
     }
     setProcessing(true);
     try {
+      const targetW = Math.min(1600, Math.max(600, record.width));
+      const targetH = Math.min(1600, Math.max(600, record.height));
+
+      if (useAi && record.previewUrl.startsWith('data:image/')) {
+        const resp = await fetch('/api/ai/reconstruct', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageDataUrl: record.previewUrl,
+            width: targetW,
+            height: targetH,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          showToast(data.error || 'Vision IA indisponible.', 'error');
+          return;
+        }
+        const report: ReconstructionReport = {
+          id: createId('rec'),
+          sourceTitle: record.fileName.replace(/\.[^.]+$/, ''),
+          sourceImageUrl: record.previewUrl,
+          width: targetW,
+          height: targetH,
+          backgroundColor: data.backgroundColor || '#FFFFFF',
+          dominantColors: data.dominantColors || ['#FFFFFF', '#4F0000', '#171717'],
+          detectedElements: data.elements || [],
+          analysisNotes: `Reconstruction Vision IA : ${data.summary || 'éléments extraits et convertis en calques modifiables.'}`,
+          analyzedAt: new Date().toISOString(),
+        };
+        addReconstruction(report);
+        const elements = buildElementsFromReconstruction(report, { includeReferenceLayer: true });
+        const design: Design = {
+          id: createId('des'),
+          title: `${report.sourceTitle} (IA)`,
+          formatId: 'custom',
+          width: targetW,
+          height: targetH,
+          backgroundColor: report.backgroundColor,
+          elements,
+          tags: ['IA', 'Reconstruit'],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        addDesign(design);
+        openDesign(design.id);
+        showToast('Design reconstruit par Vision IA et ouvert dans le Studio.', 'success');
+        return;
+      }
+
       const report = await analyzeImageLocally(
         record.previewUrl,
         record.fileName.replace(/\.[^.]+$/, ''),
-        Math.min(1600, Math.max(600, record.width)),
-        Math.min(1600, Math.max(600, record.height))
+        targetW,
+        targetH
       );
       addReconstruction(report);
       openReconstruction(report.id);
-      showToast('Analyse locale terminée. Inspectez la carte d’éléments.', 'success');
+      showToast('Analyse locale terminée. Inspectez et ouvrez le design.', 'success');
+    } catch {
+      showToast('Erreur lors de l’analyse du fichier.', 'error');
     } finally {
       setProcessing(false);
     }
@@ -168,7 +261,7 @@ export const ImportCenterView: React.FC = () => {
     full: 'Éditable complet',
     partial: 'Partiel (référence)',
     flattened: 'Image aplatie',
-    adapter_required: 'Adaptateur requis',
+    adapter_required: 'Adaptateur / conversion',
   };
 
   return (
@@ -178,8 +271,9 @@ export const ImportCenterView: React.FC = () => {
           Centre d’import créatif
         </h1>
         <p className="text-sm text-neutral-500 mt-1">
-          Validez vos fichiers, inspectez leur structure réelle et choisissez comment les ouvrir
-          sans jamais aplatir un document en silence.
+          Importez des fichiers <strong>JSON</strong>, <strong>PSD</strong> (Photoshop),{' '}
+          <strong>SVG</strong> (Illustrator/web) ou des images pour les ouvrir et les personnaliser
+          calque par calque.
         </p>
       </div>
 
@@ -201,21 +295,22 @@ export const ImportCenterView: React.FC = () => {
       >
         <Upload className="w-7 h-7 mx-auto text-[#4F0000] mb-3" strokeWidth={1.6} />
         <h2 className="font-editorial text-2xl font-semibold">
-          {processing ? 'Analyse locale en cours…' : 'Déposez vos visuels et documents créatifs'}
+          {processing ? 'Décodage en cours…' : 'Déposez vos designs (JSON, PSD, SVG, PNG, JPEG…)'}
         </h2>
-        <p className="text-xs text-neutral-500 mt-1.5 max-w-lg mx-auto">
-          PNG, JPEG, WebP, BMP, GIF, SVG, PDF, TIFF, PSD, PSB, AI, ORA. Le fichier original est
-          systématiquement conservé tel quel.
+        <p className="text-xs text-neutral-500 mt-1.5 max-w-xl mx-auto">
+          Les fichiers <strong>.json</strong> s’ouvrent et se reconstruisent automatiquement dans le
+          Design Studio. Les fichiers <strong>.psd</strong> et <strong>.svg</strong> conservent
+          leurs calques texte et graphiques.
         </p>
 
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <label className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-medium bg-[#4F0000] hover:bg-[#3A0000] text-white cursor-pointer">
             <FolderOpen className="w-3.5 h-3.5" />
-            Sélectionner des fichiers
+            Importer un fichier créatif
             <input
               type="file"
               multiple
-              accept=".png,.jpg,.jpeg,.webp,.bmp,.gif,.svg,.pdf,.tif,.tiff,.psd,.psb,.ai,.ora"
+              accept=".json,.psd,.svg,.png,.jpg,.jpeg,.webp,.bmp,.gif,.pdf,.tif,.tiff,.psb,.ai,.ora"
               onChange={(e) => {
                 if (e.target.files) handleFiles(e.target.files);
                 e.target.value = '';
@@ -226,21 +321,31 @@ export const ImportCenterView: React.FC = () => {
         </div>
       </div>
 
-      {/* Dernier rapport d'import + 3 modes d'ouverture */}
+      {/* Dernier rapport d'import */}
       {latestParsed && (
         <section className="bg-white dark:bg-[#171717] border border-[#E5E5E5] dark:border-neutral-800 grid grid-cols-1 lg:grid-cols-12">
           <div className="lg:col-span-4 bg-[#F5F5F5] dark:bg-neutral-900 min-h-[220px] flex items-center justify-center border-b lg:border-b-0 lg:border-r border-[#E5E5E5] dark:border-neutral-800">
-            <SafeImage
-              src={latestParsed.record.previewUrl}
-              alt={latestParsed.record.fileName}
-              className="w-full h-64 object-contain p-4"
-              fallbackTitle={`${latestParsed.record.format} · ${latestParsed.record.fileName}`}
-            />
+            {latestParsed.record.format === 'JSON' ? (
+              <div className="text-center p-6">
+                <FileJson className="w-12 h-12 mx-auto text-[#4F0000] mb-2" strokeWidth={1.5} />
+                <div className="text-xs font-mono">
+                  {latestParsed.extractedElements.length} calque(s) prêt(s)
+                </div>
+              </div>
+            ) : (
+              <SafeImage
+                src={latestParsed.record.previewUrl}
+                alt={latestParsed.record.fileName}
+                className="w-full h-64 object-contain p-4"
+                fallbackTitle={`${latestParsed.record.format} · ${latestParsed.record.fileName}`}
+              />
+            )}
           </div>
           <div className="lg:col-span-8 p-6 space-y-4">
             <div>
               <div className="text-[11px] font-mono text-[#4F0000] dark:text-[#e5b3b3]">
-                Rapport d’import · {latestParsed.record.format} · {supportLabel[latestParsed.record.editableSupport]}
+                Rapport d’import · {latestParsed.record.format} ·{' '}
+                {supportLabel[latestParsed.record.editableSupport]}
               </div>
               <h3 className="font-editorial text-2xl font-semibold mt-1">
                 {latestParsed.record.fileName}
@@ -264,7 +369,7 @@ export const ImportCenterView: React.FC = () => {
                 </dd>
               </div>
               <div>
-                <dt className="text-neutral-500">Calques détectés</dt>
+                <dt className="text-neutral-500">Calques extraits</dt>
                 <dd className="font-mono font-medium mt-0.5 tabular-nums">
                   {latestParsed.record.estimatedLayers}
                 </dd>
@@ -276,39 +381,52 @@ export const ImportCenterView: React.FC = () => {
             </dl>
 
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => openAsOriginalImage(latestParsed.record)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium border border-[#171717] dark:border-neutral-400 cursor-pointer"
-              >
-                <FileCheck2 className="w-3.5 h-3.5" />
-                Ouvrir comme image originale
-              </button>
               {latestParsed.record.hasEditableLayers && (
                 <button
                   type="button"
-                  onClick={() => openAsEditableSvg(latestParsed)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#171717] dark:bg-white text-white dark:text-[#171717] cursor-pointer"
+                  onClick={() => openParsedAsEditableDesign(latestParsed)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#4F0000] hover:bg-[#3A0000] text-white cursor-pointer"
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  Ouvrir en document éditable
+                  Ouvrir & modifier les calques ({latestParsed.extractedElements.length})
                 </button>
               )}
-              <button
-                type="button"
-                disabled={processing}
-                onClick={() => analyzeAndReconstruct(latestParsed.record)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#4F0000] hover:bg-[#3A0000] text-white cursor-pointer"
-              >
-                <ScanSearch className="w-3.5 h-3.5" />
-                Analyser et reconstruire
-              </button>
+              {latestParsed.record.previewUrl && latestParsed.record.format !== 'JSON' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={() => analyzeAndReconstruct(latestParsed.record, true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#171717] dark:bg-white text-white dark:text-[#171717] cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Reconstruire (Vision IA)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={() => analyzeAndReconstruct(latestParsed.record, false)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium border border-[#171717] dark:border-neutral-400 cursor-pointer"
+                  >
+                    <ScanSearch className="w-3.5 h-3.5" />
+                    Analyse locale hors ligne
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAsOriginalImage(latestParsed.record)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium border border-[#D4D4D4] dark:border-neutral-700 cursor-pointer"
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5" />
+                    Image brute
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </section>
       )}
 
-      {/* Historique des imports & Import depuis la médiathèque */}
+      {/* Historique des imports & Médiathèque */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-7 space-y-3">
           <h2 className="font-editorial text-2xl font-semibold border-b border-[#E5E5E5] dark:border-neutral-800 pb-2">
@@ -316,13 +434,16 @@ export const ImportCenterView: React.FC = () => {
           </h2>
           {imports.length === 0 ? (
             <div className="bg-white dark:bg-[#171717] border border-[#E5E5E5] dark:border-neutral-800 p-6 text-xs text-neutral-500">
-              Aucun fichier importé pour le moment. Vous pouvez aussi analyser directement une image
-              de votre Médiathèque ci-contre.
+              Aucun fichier importé pour le moment. Déposez un fichier JSON, PSD, SVG ou une image
+              ci-dessus.
             </div>
           ) : (
             <div className="bg-white dark:bg-[#171717] border border-[#E5E5E5] dark:border-neutral-800 divide-y divide-[#E5E5E5] dark:divide-neutral-800">
               {imports.map((rec) => (
-                <div key={rec.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div
+                  key={rec.id}
+                  className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
                   <div className="min-w-0">
                     <div className="font-semibold truncate">{rec.fileName}</div>
                     <div className="text-neutral-500 tabular-nums mt-0.5">
@@ -338,13 +459,15 @@ export const ImportCenterView: React.FC = () => {
                     >
                       Ouvrir
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => analyzeAndReconstruct(rec)}
-                      className="px-2.5 py-1.5 bg-[#4F0000] text-white cursor-pointer"
-                    >
-                      Reconstruire
-                    </button>
+                    {rec.previewUrl && (
+                      <button
+                        type="button"
+                        onClick={() => analyzeAndReconstruct(rec, false)}
+                        className="px-2.5 py-1.5 bg-[#4F0000] text-white cursor-pointer"
+                      >
+                        Reconstruire
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => deleteImportRecord(rec.id)}
@@ -400,7 +523,7 @@ export const ImportCenterView: React.FC = () => {
         </div>
       </section>
 
-      {/* Matrice honnête de compatibilité des formats */}
+      {/* Matrice de compatibilité */}
       <section className="space-y-3">
         <h2 className="font-editorial text-2xl font-semibold border-b border-[#E5E5E5] dark:border-neutral-800 pb-2">
           Compatibilité des formats

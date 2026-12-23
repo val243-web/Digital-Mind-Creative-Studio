@@ -141,6 +141,145 @@ async function startServer() {
     }
   });
 
+  // Multimodal Vision Reconstruction endpoint (extracts real editable layout & text from images)
+  app.post('/api/ai/reconstruct', express.json({ limit: '8mb' }), async (req, res) => {
+    const clientIp = req.ip || 'local';
+    if (!checkRateLimit(clientIp)) {
+      res.status(429).json({
+        error: 'Trop de requêtes envoyées. Patientez une minute avant de réessayer.',
+      });
+      return;
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          "La reconstruction IA Vision n'est pas configurée. Utilisez l'analyse locale hors ligne ou l'import PSD/SVG/JSON.",
+      });
+      return;
+    }
+
+    const { imageDataUrl, width, height } = req.body ?? {};
+    if (typeof imageDataUrl !== 'string' || !imageDataUrl.startsWith('data:image/')) {
+      res.status(400).json({ error: 'Image base64 invalide.' });
+      return;
+    }
+
+    const match = imageDataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+    if (!match) {
+      res.status(400).json({ error: 'Format image non supporté pour la vision (PNG, JPEG ou WebP).' });
+      return;
+    }
+    const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+    const base64Data = match[2];
+    const targetW = Math.max(400, Math.min(2400, Math.round(Number(width) || 1080)));
+    const targetH = Math.max(400, Math.min(2400, Math.round(Number(height) || 1350)));
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          "Tu es un moteur expert de rétro-ingénierie de design graphique (comme Photoshop / Illustrator). Analyse l'image fournie et décompose-la en calques éditables fidèles (titres, sous-titres, paragraphes, blocs/rectangles, lignes, badges, images). Lis EXACTEMENT tout le texte visible dans l'image. Donne les coordonnées normalisées en pourcentage (0 à 100).",
+        input: [
+          {
+            type: 'image',
+            mime_type: mimeType,
+            data: base64Data,
+          },
+          {
+            type: 'text',
+            text: `Décompose ce visuel (dimensions cibles ${targetW}x${targetH} px). Extrais le backgroundColor hex, 4 à 6 dominantColors hex, et jusqu'à 12 elements classés du fond vers le premier plan avec leurs coordonnées en pourcentage (xPct, yPct, wPct, hPct entre 0 et 100), type ('text_heading', 'text_body', 'shape', 'line', 'image', 'logo'), label court, estimatedColor hex, recognizedText EXACT si texte, et confidence (0.5 à 0.99).`,
+          },
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              backgroundColor: { type: 'string' },
+              dominantColors: { type: 'array', items: { type: 'string' } },
+              summary: { type: 'string' },
+              elements: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    type: {
+                      type: 'string',
+                      enum: ['text_heading', 'text_body', 'shape', 'line', 'image', 'logo'],
+                    },
+                    label: { type: 'string' },
+                    xPct: { type: 'number' },
+                    yPct: { type: 'number' },
+                    wPct: { type: 'number' },
+                    hPct: { type: 'number' },
+                    estimatedColor: { type: 'string' },
+                    recognizedText: { type: 'string' },
+                    confidence: { type: 'number' },
+                  },
+                  required: ['type', 'label', 'xPct', 'yPct', 'wPct', 'hPct', 'estimatedColor'],
+                },
+              },
+            },
+            required: ['backgroundColor', 'dominantColors', 'elements'],
+          },
+        },
+        generation_config: { thinking_level: 'low' },
+      });
+
+      const rawText = interaction.output_text?.trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'Aucune donnée retournée par la vision IA.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText) as {
+        backgroundColor?: string;
+        dominantColors?: string[];
+        summary?: string;
+        elements?: Array<{
+          type: string;
+          label: string;
+          xPct: number;
+          yPct: number;
+          wPct: number;
+          hPct: number;
+          estimatedColor: string;
+          recognizedText?: string;
+          confidence?: number;
+        }>;
+      };
+
+      res.json({
+        backgroundColor: parsed.backgroundColor || '#FFFFFF',
+        dominantColors: Array.isArray(parsed.dominantColors) ? parsed.dominantColors.slice(0, 6) : ['#FFFFFF', '#4F0000', '#171717'],
+        summary: parsed.summary || 'Structure, textes et palette extraits via Vision IA.',
+        elements: (parsed.elements || []).slice(0, 16).map((el, i) => ({
+          id: `ai-det-${i}-${Date.now()}`,
+          type: el.type,
+          label: el.label || `Élément ${i + 1}`,
+          x: Math.round((Math.max(0, Math.min(96, el.xPct)) / 100) * targetW),
+          y: Math.round((Math.max(0, Math.min(96, el.yPct)) / 100) * targetH),
+          width: Math.max(40, Math.round((Math.max(4, Math.min(100, el.wPct)) / 100) * targetW)),
+          height: Math.max(8, Math.round((Math.max(1, Math.min(100, el.hPct)) / 100) * targetH)),
+          estimatedColor: el.estimatedColor || '#171717',
+          recognizedText: el.recognizedText || undefined,
+          confidence: typeof el.confidence === 'number' ? Math.max(0.4, Math.min(0.99, el.confidence)) : 0.86,
+          editable: true,
+        })),
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Erreur inconnue';
+      console.error('Erreur Vision Reconstruction:', message);
+      res.status(502).json({
+        error: "Échec de l'analyse IA Vision. Essayez l'analyse locale hors ligne.",
+      });
+    }
+  });
+
   // Authorized external visual research (Wikimedia Commons public API + optional keyed providers)
   app.get('/api/inspirations/search', async (req, res) => {
     const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';

@@ -109,7 +109,21 @@ export interface DesignFormat {
   ratioLabel: string;
 }
 
-export type DesignElementType = 'text' | 'rect' | 'circle' | 'line' | 'image' | 'icon' | 'brush';
+export type DesignElementType =
+  | 'text'
+  | 'rect'
+  | 'circle'
+  | 'triangle'
+  | 'diamond'
+  | 'pentagon'
+  | 'hexagon'
+  | 'star'
+  | 'arrow'
+  | 'line'
+  | 'path'
+  | 'image'
+  | 'icon'
+  | 'brush';
 
 export type LayerBlendMode =
   | 'normal'
@@ -148,6 +162,8 @@ export interface DesignElement {
   opacity: number;
   visible: boolean;
   locked: boolean;
+  flipX?: boolean;
+  flipY?: boolean;
   groupId?: string;
   blendMode?: LayerBlendMode;
   isReferenceLayer?: boolean;
@@ -169,6 +185,7 @@ export interface DesignElement {
   fontFamily?: string;
   fontWeight?: number;
   fontStyle?: 'normal' | 'italic';
+  textUnderline?: boolean;
   textAlign?: 'left' | 'center' | 'right';
   lineHeight?: number;
   letterSpacing?: number;
@@ -177,11 +194,23 @@ export interface DesignElement {
   textOutlineColor?: string;
   textOutlineWidth?: number;
   textTransform?: 'none' | 'uppercase';
-  // Fill / Stroke props
+  // Fill / Gradient / Stroke / Shadow props
   fill?: string;
+  gradientEnabled?: boolean;
+  gradientColor2?: string;
+  gradientAngle?: number;
   stroke?: string;
   strokeWidth?: number;
+  strokeDash?: 'solid' | 'dashed' | 'dotted';
   borderRadius?: number;
+  shadowEnabled?: boolean;
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowX?: number;
+  shadowY?: number;
+  // Custom SVG path
+  svgPathData?: string;
+  svgViewBox?: string;
   // Image props
   src?: string;
   objectFit?: 'cover' | 'contain';
@@ -385,7 +414,7 @@ export interface ExportPreset {
 export interface ImportRecord {
   id: string;
   fileName: string;
-  format: 'PNG' | 'JPEG' | 'WebP' | 'TIFF' | 'BMP' | 'GIF' | 'SVG' | 'PDF' | 'PSD' | 'PSB' | 'AI' | 'ORA' | 'INCONNU';
+  format: 'PNG' | 'JPEG' | 'WebP' | 'TIFF' | 'BMP' | 'GIF' | 'SVG' | 'PDF' | 'PSD' | 'PSB' | 'AI' | 'ORA' | 'JSON' | 'INCONNU';
   mimeType: string;
   sizeBytes: number;
   width: number;

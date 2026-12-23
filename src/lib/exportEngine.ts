@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
-import { CarouselSlide, DesignElement, ImageAdjustments } from '../types/studio';
+import { CarouselSlide, Design, DesignElement, ImageAdjustments } from '../types/studio';
 import { slugify } from './formats';
+import { getShapePolygonPoints, polygonPointsToSvgString } from './shapes';
 
 export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   brightness: 100,
@@ -155,7 +156,18 @@ export async function renderSceneToCanvas(
     if (el.rotation) {
       ctx.rotate((el.rotation * Math.PI) / 180);
     }
+    if (el.flipX || el.flipY) {
+      ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);
+    }
     ctx.translate(-el.width / 2, -el.height / 2);
+
+    // Ombre portée configurable
+    if (el.shadowEnabled) {
+      ctx.shadowColor = el.shadowColor || 'rgba(0,0,0,0.28)';
+      ctx.shadowBlur = el.shadowBlur ?? 18;
+      ctx.shadowOffsetX = el.shadowX ?? 0;
+      ctx.shadowOffsetY = el.shadowY ?? 8;
+    }
 
     // Masque de calque non destructif
     if (el.maskEnabled && el.maskShape && !el.maskInverted) {
@@ -170,32 +182,99 @@ export async function renderSceneToCanvas(
       ctx.clip();
     }
 
+    const resolveFillStyle = (): string | CanvasGradient | null => {
+      if (el.gradientEnabled && el.gradientColor2) {
+        const angleRad = ((el.gradientAngle ?? 135) * Math.PI) / 180;
+        const dx = Math.cos(angleRad) * el.width * 0.5;
+        const dy = Math.sin(angleRad) * el.height * 0.5;
+        const grad = ctx.createLinearGradient(
+          el.width / 2 - dx,
+          el.height / 2 - dy,
+          el.width / 2 + dx,
+          el.height / 2 + dy
+        );
+        grad.addColorStop(0, el.fill && el.fill !== 'transparent' ? el.fill : '#4F0000');
+        grad.addColorStop(1, el.gradientColor2);
+        return grad;
+      }
+      if (!el.fill || el.fill === 'transparent') return null;
+      return el.fill;
+    };
+
+    const applyStroke = () => {
+      if (!el.stroke || (el.strokeWidth ?? 0) <= 0) return;
+      ctx.save();
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = el.stroke;
+      ctx.lineWidth = el.strokeWidth ?? 1;
+      if (el.strokeDash === 'dashed') ctx.setLineDash([12, 8]);
+      else if (el.strokeDash === 'dotted') ctx.setLineDash([3, 6]);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const polyPts = getShapePolygonPoints(el.type);
     if (el.type === 'rect') {
       drawRoundedRect(ctx, 0, 0, el.width, el.height, el.borderRadius ?? 0);
-      if (el.fill && el.fill !== 'transparent') {
-        ctx.fillStyle = el.fill;
+      const fillStyle = resolveFillStyle();
+      if (fillStyle) {
+        ctx.fillStyle = fillStyle;
         ctx.fill();
       }
-      if (el.stroke && (el.strokeWidth ?? 0) > 0) {
-        ctx.strokeStyle = el.stroke;
-        ctx.lineWidth = el.strokeWidth ?? 1;
-        ctx.stroke();
-      }
+      applyStroke();
     } else if (el.type === 'circle') {
       ctx.beginPath();
       ctx.ellipse(el.width / 2, el.height / 2, el.width / 2, el.height / 2, 0, 0, Math.PI * 2);
-      if (el.fill && el.fill !== 'transparent') {
-        ctx.fillStyle = el.fill;
+      const fillStyle = resolveFillStyle();
+      if (fillStyle) {
+        ctx.fillStyle = fillStyle;
         ctx.fill();
+      }
+      applyStroke();
+    } else if (polyPts) {
+      ctx.beginPath();
+      polyPts.forEach(([px, py], i) => {
+        const x = (px / 100) * el.width;
+        const y = (py / 100) * el.height;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+      const fillStyle = resolveFillStyle();
+      if (fillStyle) {
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
+      }
+      applyStroke();
+    } else if (el.type === 'path' && el.svgPathData) {
+      const p2d = new Path2D(el.svgPathData);
+      ctx.save();
+      const vb = (el.svgViewBox || '0 0 100 100').split(/[\s,]+/).map(Number);
+      const vw = vb[2] > 0 ? vb[2] : 100;
+      const vh = vb[3] > 0 ? vb[3] : 100;
+      ctx.scale(el.width / vw, el.height / vh);
+      const fillStyle = resolveFillStyle();
+      if (fillStyle) {
+        ctx.fillStyle = fillStyle;
+        ctx.fill(p2d);
       }
       if (el.stroke && (el.strokeWidth ?? 0) > 0) {
         ctx.strokeStyle = el.stroke;
-        ctx.lineWidth = el.strokeWidth ?? 1;
-        ctx.stroke();
+        ctx.lineWidth = (el.strokeWidth ?? 2) * (vw / el.width);
+        ctx.stroke(p2d);
       }
+      ctx.restore();
     } else if (el.type === 'line') {
-      ctx.fillStyle = el.fill || '#171717';
-      ctx.fillRect(0, 0, el.width, Math.max(2, el.height));
+      ctx.save();
+      ctx.strokeStyle = el.fill || '#171717';
+      ctx.lineWidth = Math.max(2, el.height);
+      if (el.strokeDash === 'dashed') ctx.setLineDash([16, 10]);
+      else if (el.strokeDash === 'dotted') ctx.setLineDash([4, 8]);
+      ctx.beginPath();
+      ctx.moveTo(0, el.height / 2);
+      ctx.lineTo(el.width, el.height / 2);
+      ctx.stroke();
+      ctx.restore();
     } else if (el.type === 'brush' && el.brushPoints && el.brushPoints.length > 1) {
       ctx.beginPath();
       ctx.strokeStyle = el.brushTool === 'eraser' ? (backgroundColor || '#FFFFFF') : (el.fill || '#4F0000');
@@ -327,12 +406,19 @@ export async function renderSceneToCanvas(
         el.textAlign === 'center' ? el.width / 2 : el.textAlign === 'right' ? el.width : 0;
 
       lines.forEach((line, idx) => {
+        const ly = idx * lineHeight;
         if (el.textOutlineWidth && el.textOutlineWidth > 0 && el.textOutlineColor) {
           ctx.strokeStyle = el.textOutlineColor;
           ctx.lineWidth = el.textOutlineWidth;
-          ctx.strokeText(line, startX, idx * lineHeight);
+          ctx.strokeText(line, startX, ly);
         }
-        ctx.fillText(line, startX, idx * lineHeight);
+        ctx.fillText(line, startX, ly);
+        if (el.textUnderline) {
+          const w = ctx.measureText(line).width;
+          const ux =
+            el.textAlign === 'center' ? startX - w / 2 : el.textAlign === 'right' ? startX - w : startX;
+          ctx.fillRect(ux, ly + fontSize * 1.05, w, Math.max(2, fontSize * 0.055));
+        }
       });
     }
 
@@ -386,6 +472,17 @@ export function buildSvgMarkup(
       }
       if (el.type === 'circle') {
         return `<ellipse cx="${cx}" cy="${cy}" rx="${el.width / 2}" ry="${el.height / 2}" fill="${el.fill || 'none'}" stroke="${el.stroke || 'none'}" stroke-width="${el.strokeWidth ?? 0}"${opacity}${transform} />`;
+      }
+      const polyPts = getShapePolygonPoints(el.type);
+      if (polyPts) {
+        const scaled = polyPts.map(([px, py]): [number, number] => [
+          Number((el.x + (px / 100) * el.width).toFixed(1)),
+          Number((el.y + (py / 100) * el.height).toFixed(1)),
+        ]);
+        return `<polygon points="${polygonPointsToSvgString(scaled)}" fill="${el.fill || 'none'}" stroke="${el.stroke || 'none'}" stroke-width="${el.strokeWidth ?? 0}"${opacity}${transform} />`;
+      }
+      if (el.type === 'path' && el.svgPathData) {
+        return `<svg x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" viewBox="${escapeXml(el.svgViewBox || '0 0 100 100')}"${opacity}><path d="${escapeXml(el.svgPathData)}" fill="${el.fill || 'none'}" stroke="${el.stroke || 'none'}" stroke-width="${el.strokeWidth ?? 0}" /></svg>`;
       }
       if (el.type === 'line') {
         return `<rect x="${el.x}" y="${el.y}" width="${el.width}" height="${Math.max(2, el.height)}" fill="${el.fill || '#171717'}"${opacity}${transform} />`;
@@ -451,6 +548,28 @@ export function triggerDownload(blob: Blob, filename: string) {
 export function downloadJson(data: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
   triggerDownload(blob, filename);
+}
+
+export function exportDesignAsJson(design: Design) {
+  const payload = {
+    application: 'Digital Mind Creative Studio',
+    format: 'dmcs-design-v3',
+    exportedAt: new Date().toISOString(),
+    design: {
+      title: design.title,
+      formatId: design.formatId,
+      width: design.width,
+      height: design.height,
+      backgroundColor: design.backgroundColor,
+      dpi: design.dpi ?? 72,
+      colorProfile: design.colorProfile ?? 'RGB',
+      bleedPx: design.bleedPx ?? 0,
+      showCropMarks: Boolean(design.showCropMarks),
+      tags: design.tags,
+      elements: design.elements,
+    },
+  };
+  downloadJson(payload, `${slugify(design.title)}.design.json`);
 }
 
 export async function exportScene(params: {
