@@ -1,0 +1,84 @@
+name: CI — Vérification Web & Tauri
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  web-check:
+    name: TypeScript & Build Vite
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Configurer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Installer les dépendances
+        run: npm install
+
+      - name: Vérifier les types TypeScript
+        run: npm run lint
+
+      - name: Compiler l'application web
+        run: npm run build
+
+      - name: Sauvegarder le build web (dist/)
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/
+
+  tauri-check:
+    name: Vérification Rust / Tauri (Linux)
+    runs-on: ubuntu-22.04
+    needs: web-check
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer les dépendances système Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Configurer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Installer les dépendances npm
+        run: npm install
+
+      - name: Configurer Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Générer les icônes natives depuis app-icon.png
+        run: npx --yes @tauri-apps/cli@2 icon src-tauri/app-icon.png
+
+      - name: Build web préalable (pour frontendDist)
+        run: npm run build
+
+      - name: Vérifier la compilation Rust
+        working-directory: src-tauri
+        run: cargo check
